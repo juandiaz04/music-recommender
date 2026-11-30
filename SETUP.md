@@ -27,6 +27,24 @@ GPU is optional. CPU `implicit` is multithreaded and will factorise the full
 
 ## Install
 
+### Conda (recommended)
+
+conda-forge ships `implicit` 0.7.3 for Python 3.10–**3.15**, further than PyPI, and it
+provides the GPU build through the `implicit-proc` selector.
+
+```bash
+conda env create -f environment.yml          # CPU, any platform
+conda env create -f environment-gpu.yml      # GPU, Linux only
+conda activate music-recsys
+python run_pipeline.py
+```
+
+Check the GPU actually came through:
+
+```bash
+python -c "import implicit.gpu; print('CUDA:', implicit.gpu.HAS_CUDA)"
+```
+
 ### Linux with CUDA 13 (GPU)
 
 ```bash

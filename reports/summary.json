@@ -1,4 +1,13 @@
 {
+ "config": {
+  "history": "data/Million Song Dataset kaggle/User Listening History.csv",
+  "max_users": "20000",
+  "min_tracks": "6",
+  "seed": "147369",
+  "backend": "auto",
+  "factors": "48",
+  "iters": "20"
+ },
  "resting_hr_model": {
   "n_users": 157,
   "hr_rest_p10": 54.0,
@@ -20,15 +29,22 @@
   "delta_abs": 7.3833691395489796,
   "tau": 233.9276560506846
  },
+ "sampling": {
+  "users_raw": 962037,
+  "min_tracks": 6,
+  "users_available": 464573,
+  "users_used": 20000,
+  "random_sample": true
+ },
  "quota": {
-  "pool_size_median": 300.0,
-  "quota_n_median": 0.0,
-  "quota_n_mean": 1.2024291497975708,
-  "users_needing_quota": 122,
-  "n_users": 247,
-  "merit_pct_median": 4.771784232365146,
-  "quota_pct_median": 11.929804961551515,
-  "quota_pct_p90": 12.594844173892454,
+  "pool_size_median": 303.0,
+  "quota_n_median": 3.0,
+  "quota_n_mean": 3.0973,
+  "users_needing_quota": 14236,
+  "n_users": 20000,
+  "merit_pct_median": 0.70562137159579,
+  "quota_pct_median": 1.944083993060452,
+  "quota_pct_p90": 2.319510987579781,
   "users_with_unfillable": 0
  },
  "alpha_selected_on_validation": 0.0

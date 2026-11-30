@@ -158,20 +158,26 @@ def build_pool(scores, energy, seen, pool_size: int = 300, min_per_band: int = 5
                            (0 = best in catalogue for this user, 100 = worst)
       unfillable           bands where the catalogue itself has too few tracks
     """
-    s = scores.copy().astype(float)
+    s = scores.astype(float, copy=True)
     s[seen] = -np.inf
-    valid = np.isfinite(s)
-    order = np.argsort(-s)
-    order = order[valid[order]]
+    # Only the head of the ranking is ever needed, so a full argsort over the whole
+    # catalogue (30 k tracks per user, 460 k users) is wasted work. argpartition
+    # gives the top `head` in linear time; only those get sorted.
+    head = min(len(s), max(pool_size * 10, 5000))
+    cut = np.argpartition(-s, head - 1)[:head]
+    cut = cut[np.isfinite(s[cut])]
+    order = cut[np.argsort(-s[cut])]
 
     merit = order[:pool_size]
     chosen = list(merit)
     in_pool = set(chosen)
     bands = energy_band(energy)
 
-    # preference percentile, over everything this user could be served
-    rank_of = np.empty(len(s), dtype=float)
-    rank_of[order] = np.arange(len(order)) / max(len(order) - 1, 1) * 100.0
+    # Preference percentile within the head of the ranking. Tracks beyond `head`
+    # are worse than every track considered, so they are reported at 100 %.
+    n_total = int(np.isfinite(s).sum())
+    rank_of = np.full(len(s), 100.0)
+    rank_of[order] = np.arange(len(order)) / max(n_total - 1, 1) * 100.0
 
     quota, unfillable = [], []
     for b in range(len(ENERGY_EDGES) - 1):

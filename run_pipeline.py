@@ -10,6 +10,7 @@ Implements the five changes to the original pipeline:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -35,8 +36,33 @@ MIN_PER_BAND = 5
 ALPHAS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0]
 FEATS = ["danceability", "energy", "acousticness", "instrumentalness",
          "liveness", "valence", "speechiness"]
-RNG = np.random.default_rng(147369)
-OUT = {}
+
+MSD = os.path.join(DATA, "Million Song Dataset kaggle")
+ap = argparse.ArgumentParser(description=__doc__,
+                             formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--history", default=os.path.join(DATA, "User Listening History_reduced.csv"),
+                help="interaction CSV. Use 'Million Song Dataset kaggle/User Listening "
+                     "History.csv' for the full 9.7 M-row matrix (not in the repository, "
+                     "see README).")
+ap.add_argument("--max-users", type=int, default=None, metavar="N",
+                help="take a RANDOM sample of N users. The alpha sweep does not need all "
+                     "464,573: 20,000 gives the same curve in about a minute, 50,000 in "
+                     "under three. Sampling must be random -- taking the first N reproduces "
+                     "the ordering bias of the reduced file shipped with the original work.")
+ap.add_argument("--min-tracks", type=int, default=6, metavar="N",
+                help="keep only users with at least N distinct tracks. The original "
+                     "work filters with `count > 5`, i.e. N=6, before training the "
+                     "collaborative models. Pass 0 to disable.")
+ap.add_argument("--seed", type=int, default=147369)
+ap.add_argument("--backend", default="auto", choices=["auto", "implicit", "numpy"],
+                help="ALS backend. 'implicit' matches the original work; 'numpy' needs no "
+                     "compiled dependency.")
+ap.add_argument("--factors", type=int, default=48)
+ap.add_argument("--iters", type=int, default=20)
+args = ap.parse_args()
+
+RNG = np.random.default_rng(args.seed)
+OUT = {"config": {k: str(v) for k, v in vars(args).items()}}
 
 
 def banner(t):
@@ -88,15 +114,45 @@ OUT["generator_demo"] = {**st, "tau": tau_g}
 
 # ------------------------------------------------------------------- 2. data
 banner("3-5. RECOMMENDER: data, split and ALS")
-MSD = os.path.join(DATA, "Million Song Dataset kaggle")
-hist = pd.read_csv(os.path.join(DATA, "User Listening History_reduced.csv"))
+print(f"history file: {os.path.basename(args.history)}")
+hist = pd.read_csv(args.history)
 music = pd.read_csv(os.path.join(MSD, "Music Info.csv")).drop_duplicates("track_id")
 clus = pd.read_csv(os.path.join(DATA, "track_clusters.csv"))
 clus.columns = ["track_id", "cluster"]
+
+n_raw = hist.user_id.nunique()
+if args.min_tracks and args.min_tracks > 1:
+    # Same filter as the original work: `value_counts() > 5` on user_id, which counts
+    # ROWS, and each row is one (user, track) pair -- so it is distinct tracks.
+    #
+    # NOTE: the original notebook's prose says "at least 10 songs" while its code says
+    # `> 5`. The code is what produced the published numbers, so that is what is
+    # reproduced here.
+    counts = hist.user_id.value_counts()
+    hist = hist[hist.user_id.isin(counts[counts >= args.min_tracks].index)].copy()
+    print(f"filter >= {args.min_tracks} distinct tracks: "
+          f"{hist.user_id.nunique():,} of {n_raw:,} users kept")
+
+n_all = hist.user_id.nunique()
+if args.max_users and args.max_users < n_all:
+    # RANDOM sample, not the first N: the reduced file shipped with the original work
+    # is the first 250 users of the raw file, so its composition depends on whatever
+    # order the export happened to be in.
+    keep = RNG.choice(hist.user_id.unique(), size=args.max_users, replace=False)
+    hist = hist[hist.user_id.isin(keep)].copy()
+    print(f"random sample: {args.max_users:,} of {n_all:,} users "
+          f"({len(hist):,} interactions)")
+OUT["sampling"] = dict(users_raw=int(n_raw),
+                       min_tracks=int(args.min_tracks),
+                       users_available=int(n_all),
+                       users_used=int(hist.user_id.nunique()),
+                       random_sample=bool(args.max_users and args.max_users < n_all))
+
 hist = hist.merge(music[["track_id", "artist", "energy"]], on="track_id", how="left")
 hist = hist.merge(clus, on="track_id", how="left")
+hist = hist.dropna(subset=["artist", "energy", "cluster"])
 
-train, val, test = ev.three_way_split(hist)
+train, val, test = ev.three_way_split(hist, seed=args.seed)
 users = np.sort(hist.user_id.unique())
 tracks = np.sort(hist.track_id.unique())
 uix = {u: i for i, u in enumerate(users)}
@@ -107,8 +163,9 @@ print(f"train {len(train):,} | validation {len(val)} users | test {len(test)} us
 R = sparse.csr_matrix((train.playcount.astype(float),
                        (train.user_id.map(uix), train.track_id.map(tix))),
                       shape=(len(users), len(tracks)))
-U, V = recsys.als_fit(recsys.bm25_weight(R), n_factors=48, reg=1.0,
-                      alpha_conf=9.0, n_iter=20, seed=1)
+U, V = recsys.als_fit(recsys.bm25_weight(R), n_factors=args.factors, reg=1.0,
+                      alpha_conf=9.0, n_iter=args.iters, seed=args.seed,
+                      backend=args.backend)
 print(f"ALS: U {U.shape} (one row per user) | V {V.shape} (one row per track)")
 
 mi = music.set_index("track_id")
@@ -122,15 +179,61 @@ VAL_IX = np.array([tix.get(val.get(u), -1) for u in users])
 TEST_IX = np.array([tix.get(test.get(u), -1) for u in users])
 
 # --------------------------------------------------- 3. energy quota and its cost
-banner("3. ENERGY QUOTA: minimum 5 tracks per 0.1 band")
+banner("3-5. SINGLE PASS: pools, quota cost and the alpha sweep")
+# One pass over users, in chunks.
+#
+# The previous version recomputed `U[ui] @ V.T` inside the alpha loop, so the ALS
+# scores -- which do not depend on alpha -- were recomputed ten times. It also scored
+# one user per BLAS call. At 460 k users that is about four hours, none of it in ALS,
+# so a GPU does not help: the cost is in Python loops downstream of the factorisation.
+#
+# Here the scores are computed once per chunk in a single matrix product, the pool is
+# built once, and each alpha only re-ranks the 300-track pool. Metrics are accumulated
+# incrementally so nothing of size n_users x n_alphas x K is ever held in memory.
+ACC = {a: dict(ap_v=0.0, nd_v=0.0, hit_v=0, n_v=0,
+               ap_t=0.0, nd_t=0.0, hit_t=0, n_t=0,
+               art=0.0, ild=0.0, eve=0.0, n=0,
+               artists=set(), tracks=set()) for a in ALPHAS}
 quota_rows = []
-POOLS = {}
-for ui in range(len(users)):
-    s = U[ui] @ V.T
-    pool, info = recsys.build_pool(s, ENERGY, R[ui].indices,
-                                   pool_size=POOL, min_per_band=MIN_PER_BAND)
-    POOLS[ui] = pool
-    quota_rows.append(info)
+CHUNK = 512
+
+
+def _score_one(rec, held, acc, suffix):
+    if held < 0:
+        return
+    pos = np.where(rec == held)[0]
+    acc["n_" + suffix] += 1
+    if len(pos):
+        r = pos[0] + 1
+        acc["ap_" + suffix] += 1.0 / r
+        acc["nd_" + suffix] += 1.0 / np.log2(r + 1)
+        acc["hit_" + suffix] += 1
+
+
+for start in range(0, len(users), CHUNK):
+    stop = min(start + CHUNK, len(users))
+    S = U[start:stop] @ V.T                      # one BLAS call for the whole chunk
+    for j, ui in enumerate(range(start, stop)):
+        s = S[j]
+        pool, info = recsys.build_pool(s, ENERGY, R[ui].indices,
+                                       pool_size=POOL, min_per_band=MIN_PER_BAND)
+        quota_rows.append(info)
+        base = s[pool]
+        base = (base - base.min()) / (base.max() - base.min() + 1e-9)
+        bonus = PROF[ui][CLUSTER[pool]]
+        for a in ALPHAS:
+            rec = pool[np.argsort(-(base + a * bonus))[:K]]
+            acc = ACC[a]
+            _score_one(rec, VAL_IX[ui], acc, "v")
+            _score_one(rec, TEST_IX[ui], acc, "t")
+            dv = ev.list_diversity(rec, ARTIST, Xf)
+            acc["art"] += dv["n_artists"]; acc["ild"] += dv["ild"]
+            acc["eve"] += dv["evenness"]; acc["n"] += 1
+            acc["artists"].update(ARTIST[rec].tolist())
+            acc["tracks"].update(rec.tolist())
+    if (stop // CHUNK) % 20 == 0 or stop == len(users):
+        print(f"  {stop:,}/{len(users):,} users", flush=True)
+
 Q = pd.DataFrame(quota_rows)
 OUT["quota"] = dict(
     pool_size_median=float(Q.pool_size.median()),
@@ -161,30 +264,21 @@ for b, n in cat.items():
 
 # ---------------------------------------------- 4-5. alpha sweep, val then test
 banner("4-5. ALPHA SWEEP: chosen on validation, reported on test")
-
-
-def recommend_all(alpha):
-    out = []
-    for ui in range(len(users)):
-        s = U[ui] @ V.T
-        pool = POOLS[ui]
-        sc = recsys.hybrid_scores(s, pool, PROF[ui], CLUSTER, alpha)
-        out.append(pool[np.argsort(-sc)[:K]])
-    return out
-
-
 n_art, n_trk = music.artist.nunique(), len(tracks)
 rows = []
-LISTS = {}
 for a in ALPHAS:
-    rec = recommend_all(a)
-    LISTS[a] = rec
-    v = ev.summarise(rec, VAL_IX, ARTIST, Xf, n_art, n_trk, K)
-    t = ev.summarise(rec, TEST_IX, ARTIST, Xf, n_art, n_trk, K)
-    rows.append(dict(alpha=a, val_MAP=v["MAP"], val_NDCG=v["NDCG"],
-                     test_MAP=t["MAP"], test_NDCG=t["NDCG"],
-                     artists20=t["artists20"], ILD=t["ILD"], evenness=t["evenness"],
-                     artist_cov=t["artist_coverage"], cat_cov=t["catalogue_coverage"]))
+    acc = ACC[a]
+    rows.append(dict(
+        alpha=a,
+        val_MAP=acc["ap_v"] / max(acc["n_v"], 1),
+        val_NDCG=acc["nd_v"] / max(acc["n_v"], 1),
+        test_MAP=acc["ap_t"] / max(acc["n_t"], 1),
+        test_NDCG=acc["nd_t"] / max(acc["n_t"], 1),
+        artists20=acc["art"] / max(acc["n"], 1),
+        ILD=acc["ild"] / max(acc["n"], 1),
+        evenness=acc["eve"] / max(acc["n"], 1),
+        artist_cov=len(acc["artists"]) / n_art,
+        cat_cov=len(acc["tracks"]) / n_trk))
 SW = pd.DataFrame(rows)
 best = SW.loc[SW.val_MAP.idxmax(), "alpha"]
 print(SW.round(4).to_string(index=False))
