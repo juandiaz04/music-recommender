@@ -1,0 +1,4 @@
+# GPU extra for implicit, built against CUDA 13.
+# LINUX ONLY: rmm wheels are manylinux; RAPIDS publishes no Windows build.
+# Requires Python >= 3.11 (wheels are cp311-abi3, so 3.14 is covered).
+implicit[gpu]>=0.7.3

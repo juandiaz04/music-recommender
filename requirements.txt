@@ -1,0 +1,7 @@
+# Recommended environment: Python 3.14
+# Includes the compiled ALS library used by the original work.
+numpy>=1.24
+pandas>=2.0
+scipy>=1.10
+matplotlib>=3.7
+implicit>=0.7.3        # wheels for cp39-cp314; no cp315 wheel exists

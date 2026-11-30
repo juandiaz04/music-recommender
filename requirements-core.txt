@@ -1,0 +1,6 @@
+# Portable core: runs on any Python >= 3.10, no compiler needed.
+# The pipeline falls back to the built-in numpy ALS backend.
+numpy>=1.24
+pandas>=2.0
+scipy>=1.10
+matplotlib>=3.7

@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# Datos grandes
+# ---------------------------------------------------------------------------
+# User Listening History.csv ocupa 602 MB (9.711.301 filas). GitHub rechaza
+# cualquier fichero de mas de 100 MB, y Git LFS tampoco vale: el plan gratuito
+# da 1 GB de almacenamiento y 1 GB de trafico al mes.
+#
+# Se distribuye por separado (FTP). Su origen original es el dataset de Kaggle
+# "undefinenull/million-song-dataset-spotify-lastfm", documentado en README.md.
+data/Million Song Dataset kaggle/User Listening History.csv
+
+# El resto de CSV de data/ si se versionan: el mayor es Music Info.csv con
+# 15 MB, muy por debajo del limite. Para excluirlos todos, descomentar:
+# data/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# ---------------------------------------------------------------------------
+# Sistema
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
