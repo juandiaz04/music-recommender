@@ -1,0 +1,37 @@
+# Conda environment (CPU). Works on Linux, Windows and macOS.
+#
+#   conda env create -f environment.yml
+#   conda activate music-recsys
+#   python run_pipeline.py
+#
+# For GPU on a CUDA machine use environment-gpu.yml instead (Linux only).
+#
+# Why conda rather than pip: conda-forge ships `implicit` 0.7.3 for Python 3.10
+# through 3.15, whereas PyPI publishes wheels only up to cp314. If you prefer pip,
+# see SETUP.md -- the pipeline also has a pure-numpy ALS backend that needs no
+# compiled dependency at all.
+name: music-recsys
+
+channels:
+  - conda-forge
+
+dependencies:
+  # 3.14 is the conservative choice: every dependency has a mature build for it.
+  # conda-forge also has 3.15 builds of everything here, so bumping it is safe;
+  # pip does not, which is why SETUP.md recommends 3.14 for the pip route.
+  - python=3.14
+
+  - numpy>=2.0
+  - pandas>=2.2
+  - scipy>=1.13
+  - matplotlib-base>=3.8
+
+  # ALS. This is the library the original work used, so results stay comparable.
+  - implicit=0.7.3
+  - implicit-proc=*=cpu
+
+  # Optional: parsing .fit files from a watch, used by the physiological notebooks
+  # rather than by run_pipeline.py itself.
+  - pip
+  - pip:
+      - fitdecode>=0.10

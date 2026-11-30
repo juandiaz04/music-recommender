@@ -1,0 +1,38 @@
+# Conda environment with GPU-accelerated ALS.
+#
+#   conda env create -f environment-gpu.yml
+#   conda activate music-recsys-gpu
+#   python -c "import implicit.gpu; print('CUDA:', implicit.gpu.HAS_CUDA)"
+#   python run_pipeline.py
+#
+# LINUX ONLY. conda-forge builds `implicit` with GPU support for linux-64 and
+# linux-aarch64; there is no Windows or macOS GPU build. On Windows use
+# environment.yml (CPU) or run this under WSL2.
+#
+# On CUDA 13: `cuda-version` is deliberately left unpinned so the solver can pick
+# whatever the GPU build was compiled against. If it resolves to a CUDA 12 build
+# that is fine -- NVIDIA drivers are backward compatible, so a driver that supports
+# CUDA 13 runs binaries built against older toolkits.
+#
+# GPU is optional. CPU `implicit` is multithreaded and factorises the full
+# 464,573-user matrix in minutes; the GPU mainly pays off when sweeping
+# hyperparameters.
+name: music-recsys-gpu
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.14
+
+  - numpy>=2.0
+  - pandas>=2.2
+  - scipy>=1.13
+  - matplotlib-base>=3.8
+
+  - implicit=0.7.3
+  - implicit-proc=*=gpu
+
+  - pip
+  - pip:
+      - fitdecode>=0.10
