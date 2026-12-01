@@ -4,6 +4,8 @@ from __future__ import annotations
 import numpy as np
 from scipy import sparse
 
+from . import perf
+
 
 # ------------------------------------------------------------------------ ALS
 def bm25_weight(X, K1: float = 100.0, B: float = 0.8):
@@ -15,6 +17,58 @@ def bm25_weight(X, K1: float = 100.0, B: float = 0.8):
     length_norm = (1.0 - B) + B * row_sums / (row_sums.mean() + 1e-9)
     X.data = X.data * (K1 + 1.0) / (K1 * length_norm[X.row] + X.data) * idf[X.col]
     return X.tocsr()
+
+
+# ------------------------------------------------------------- deterministic order
+def order_desc(s, idx):
+    """Order `idx` by descending score, breaking ties by ASCENDING track index.
+
+    Ties are not hypothetical here. A track with no interactions in the training matrix
+    gets an item factor solved from `A x = 0`, i.e. exactly the zero vector, so it scores
+    exactly 0.0 for every user. On the reduced 247-user file that produced a tie block
+    large enough to reach into the top 20, and `np.argpartition` picks an arbitrary
+    member of a tie block: 46 % of users' lists changed depending only on which code path
+    built them. At full scale (30,201 tracks, 25.5 M events) cold tracks are rare, but a
+    published number should not depend on a library's internal pivot choice.
+
+    np.lexsort takes the LAST key as primary, so this is "score descending, then index
+    ascending".
+    """
+    idx = np.asarray(idx)
+    return idx[np.lexsort((idx, -np.asarray(s)[idx]))]
+
+
+def top_k_of(idx, vals, k: int):
+    """Top-k of a CANDIDATE SET, given its scores. Ties by ascending member value.
+
+    Used for re-ranking a pool, where the score is the hybrid combination rather than
+    the raw ALS score. Tie-breaking is on the track index, not on position in the pool,
+    so a pool built in a different order still yields the same list.
+    """
+    idx, vals = np.asarray(idx), np.asarray(vals)
+    return idx[np.lexsort((idx, -vals))][:k]
+
+
+def top_k(s, k: int):
+    """Deterministic top-k of a 1-D score array, ties broken by ascending index.
+
+    The boundary needs care: `argpartition` returns SOME k largest, and when the k-th
+    and (k+1)-th scores are equal, which ones is arbitrary. So the k-th value is taken as
+    a threshold, everything strictly above it is kept, and the gap is filled with the
+    lowest-indexed members of the tie block -- `flatnonzero` returns ascending indices,
+    which is what makes that reproducible.
+    """
+    s = np.asarray(s)
+    k = min(k, len(s))
+    part = np.argpartition(-s, k - 1)[:k]
+    thr = s[part].min()
+    strict = np.flatnonzero(s > thr)
+    if len(strict) < k:
+        tied = np.flatnonzero(s == thr)
+        sel = np.concatenate([strict, tied[:k - len(strict)]])
+    else:
+        sel = strict
+    return order_desc(s, sel)[:k]
 
 
 def _solve_batched(X, Y, Cm, reg, max_elems: int = 40_000_000):
@@ -53,8 +107,15 @@ def _solve_batched(X, Y, Cm, reg, max_elems: int = 40_000_000):
     return out
 
 
+def _as_numpy(factors):
+    """implicit's GPU model returns an implicit.gpu.Matrix, not an ndarray."""
+    return (factors.to_numpy() if hasattr(factors, "to_numpy")
+            else np.asarray(factors))
+
+
 def als_fit(R, n_factors: int = 48, reg: float = 1.0, alpha_conf: float = 9.0,
-            n_iter: int = 20, seed: int = 0, backend: str = "auto"):
+            n_iter: int = 20, seed: int = 0, backend: str = "auto",
+            use_gpu: bool = False):
     """Implicit-feedback ALS (Hu, Koren & Volinsky, 2008).
 
     Factorises R (users x items) as U @ V.T:
@@ -78,15 +139,28 @@ def als_fit(R, n_factors: int = 48, reg: float = 1.0, alpha_conf: float = 9.0,
                     solver is otherwise a confound when numbers differ.
       "numpy"    -- the batched implementation here. No compiler needed.
       "auto"     -- implicit if importable, else numpy.
+
+    `use_gpu` only applies to the implicit backend. It is passed EXPLICITLY rather than
+    left to implicit's default, because that default is evaluated once at class-creation
+    time and silently resolves to CPU on a build without CUDA -- which is how the full
+    464,573-user run ended up on the CPU path inside a GPU conda environment. Callers
+    should get this flag from `perf.resolve_gpu`, which fails loudly when a GPU was
+    demanded and is not there.
     """
     if backend in ("auto", "implicit"):
         try:
             from implicit.als import AlternatingLeastSquares
-            model = AlternatingLeastSquares(factors=n_factors, regularization=reg,
-                                            alpha=alpha_conf, iterations=n_iter,
-                                            random_state=seed)
-            model.fit(R, show_progress=False)
-            return np.asarray(model.user_factors), np.asarray(model.item_factors)
+            # The GPU solver works in float32; asking for float64 there is either
+            # ignored or rejected depending on the version, so be explicit.
+            model = AlternatingLeastSquares(
+                factors=n_factors, regularization=reg, alpha=alpha_conf,
+                iterations=n_iter, random_state=seed, use_gpu=bool(use_gpu),
+                dtype=np.float32 if use_gpu else np.float64)
+            # Limit BLAS only for the CPU solver: the GPU one does not use it, and
+            # throttling it there would slow the host-side work for nothing.
+            with perf.blas_single_thread(active=not use_gpu):
+                model.fit(R, show_progress=False)
+            return _as_numpy(model.user_factors), _as_numpy(model.item_factors)
         except ImportError:
             if backend == "implicit":
                 raise
@@ -166,7 +240,7 @@ def build_pool(scores, energy, seen, pool_size: int = 300, min_per_band: int = 5
     head = min(len(s), max(pool_size * 10, 5000))
     cut = np.argpartition(-s, head - 1)[:head]
     cut = cut[np.isfinite(s[cut])]
-    order = cut[np.argsort(-s[cut])]
+    order = order_desc(s, cut)                     # ties by ascending index
 
     merit = order[:pool_size]
     chosen = list(merit)

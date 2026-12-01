@@ -5,3 +5,4 @@ pandas>=2.0
 scipy>=1.10
 matplotlib>=3.7
 implicit>=0.7.3        # wheels for cp39-cp314; no cp315 wheel exists
+threadpoolctl>=3.1    # scoped BLAS thread limiting around the implicit CPU solve

@@ -15,6 +15,8 @@ import json
 import os
 import sys
 
+from src import perf   # before numpy: the BLAS variables are read when it loads
+
 import numpy as np
 import pandas as pd
 import matplotlib
@@ -23,7 +25,8 @@ import matplotlib.pyplot as plt
 from scipy import sparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from src import physio, recsys, evaluation as ev   # noqa: E402
+from src import data, physio, recsys, evaluation as ev   # noqa: E402
+from src.data import FEATS                        # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -34,8 +37,6 @@ K = 20
 POOL = 300
 MIN_PER_BAND = 5
 ALPHAS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0]
-FEATS = ["danceability", "energy", "acousticness", "instrumentalness",
-         "liveness", "valence", "speechiness"]
 
 MSD = os.path.join(DATA, "kaggle")
 ap = argparse.ArgumentParser(description=__doc__,
@@ -54,13 +55,23 @@ ap.add_argument("--min-tracks", type=int, default=6, metavar="N",
                      "work filters with `count > 5`, i.e. N=6, before training the "
                      "collaborative models. Pass 0 to disable.")
 ap.add_argument("--seed", type=int, default=147369)
+ap.add_argument("--gpu", default="auto", choices=["auto", "yes", "no"],
+                help="'yes' aborts if CUDA is unavailable instead of falling back to "
+                     "the CPU silently.")
 ap.add_argument("--backend", default="auto", choices=["auto", "implicit", "numpy"],
                 help="ALS backend. 'implicit' matches the original work; 'numpy' needs no "
                      "compiled dependency.")
 ap.add_argument("--factors", type=int, default=48)
 ap.add_argument("--iters", type=int, default=20)
+ap.add_argument("--tag", default="", metavar="S",
+                help="suffix for the output filenames. The report names are otherwise "
+                     "fixed, so a quick test run on the reduced file silently "
+                     "overwrites the full-dataset report. Use a tag for anything "
+                     "that is not the run you intend to cite.")
 args = ap.parse_args()
+TAG = ("_" + args.tag) if args.tag else ""
 
+USE_GPU, GPU_WHY = perf.resolve_gpu(args.gpu)
 RNG = np.random.default_rng(args.seed)
 OUT = {"config": {k: str(v) for k, v in vars(args).items()}}
 
@@ -70,6 +81,10 @@ def banner(t):
 
 
 # ----------------------------------------------------------------- 1. physiology
+banner("0. BACKEND")
+print(perf.describe(gpu=USE_GPU))
+print("decision: " + GPU_WHY)
+
 banner("1-2. PHYSIOLOGY: resting-HR distribution and HRR zones")
 meta = pd.read_csv(os.path.join(DATA, "fitrec_meta.csv"))
 rest_model = physio.RestingHRModel.from_session_meta(meta)
@@ -115,68 +130,20 @@ OUT["generator_demo"] = {**st, "tau": tau_g}
 # ------------------------------------------------------------------- 2. data
 banner("3-5. RECOMMENDER: data, split and ALS")
 print(f"history file: {os.path.basename(args.history)}")
-hist = pd.read_csv(args.history)
-music = pd.read_csv(os.path.join(MSD, "Music Info.csv")).drop_duplicates("track_id")
-clus = pd.read_csv(os.path.join(DATA, "track_clusters.csv"))
-clus.columns = ["track_id", "cluster"]
 
-n_raw = hist.user_id.nunique()
-if args.min_tracks and args.min_tracks > 1:
-    # Same filter as the original work: `value_counts() > 5` on user_id, which counts
-    # ROWS, and each row is one (user, track) pair -- so it is distinct tracks.
-    #
-    # NOTE: the original notebook's prose says "at least 10 songs" while its code says
-    # `> 5`. The code is what produced the published numbers, so that is what is
-    # reproduced here.
-    counts = hist.user_id.value_counts()
-    hist = hist[hist.user_id.isin(counts[counts >= args.min_tracks].index)].copy()
-    print(f"filter >= {args.min_tracks} distinct tracks: "
-          f"{hist.user_id.nunique():,} of {n_raw:,} users kept")
+B = data.prepare(args.history, DATA, min_tracks=args.min_tracks,
+                 max_users=args.max_users, seed=args.seed)
+OUT["sampling"] = B.info
 
-n_all = hist.user_id.nunique()
-if args.max_users and args.max_users < n_all:
-    # RANDOM sample, not the first N: the reduced file shipped with the original work
-    # is the first 250 users of the raw file, so its composition depends on whatever
-    # order the export happened to be in.
-    keep = RNG.choice(hist.user_id.unique(), size=args.max_users, replace=False)
-    hist = hist[hist.user_id.isin(keep)].copy()
-    print(f"random sample: {args.max_users:,} of {n_all:,} users "
-          f"({len(hist):,} interactions)")
-OUT["sampling"] = dict(users_raw=int(n_raw),
-                       min_tracks=int(args.min_tracks),
-                       users_available=int(n_all),
-                       users_used=int(hist.user_id.nunique()),
-                       random_sample=bool(args.max_users and args.max_users < n_all))
+users, tracks = B.users, B.tracks
+R, train = B.R, B.train
+ENERGY, ARTIST, Xf, CLUSTER, PROF = (B.energy, B.artist, B.features, B.cluster, B.profile)
+VAL_IX, TEST_IX = B.val_ix, B.test_ix
 
-hist = hist.merge(music[["track_id", "artist", "energy"]], on="track_id", how="left")
-hist = hist.merge(clus, on="track_id", how="left")
-hist = hist.dropna(subset=["artist", "energy", "cluster"])
-
-train, val, test = ev.three_way_split(hist, seed=args.seed)
-users = np.sort(hist.user_id.unique())
-tracks = np.sort(hist.track_id.unique())
-uix = {u: i for i, u in enumerate(users)}
-tix = {t: i for i, t in enumerate(tracks)}
-print(f"interactions {len(hist):,} | users {len(users)} | tracks {len(tracks):,}")
-print(f"train {len(train):,} | validation {len(val)} users | test {len(test)} users")
-
-R = sparse.csr_matrix((train.playcount.astype(float),
-                       (train.user_id.map(uix), train.track_id.map(tix))),
-                      shape=(len(users), len(tracks)))
 U, V = recsys.als_fit(recsys.bm25_weight(R), n_factors=args.factors, reg=1.0,
                       alpha_conf=9.0, n_iter=args.iters, seed=args.seed,
-                      backend=args.backend)
+                      backend=args.backend, use_gpu=USE_GPU)
 print(f"ALS: U {U.shape} (one row per user) | V {V.shape} (one row per track)")
-
-mi = music.set_index("track_id")
-ENERGY = mi.loc[tracks, "energy"].astype(float).values
-ARTIST = mi.loc[tracks, "artist"].values
-Xf = mi.loc[tracks, FEATS].astype(float).values
-Xf = (Xf - Xf.mean(0)) / (Xf.std(0) + 1e-9)
-CLUSTER = clus.set_index("track_id").loc[tracks, "cluster"].astype(int).values
-PROF = recsys.cluster_profile(train, users, int(clus.cluster.max()) + 1)
-VAL_IX = np.array([tix.get(val.get(u), -1) for u in users])
-TEST_IX = np.array([tix.get(test.get(u), -1) for u in users])
 
 # --------------------------------------------------- 3. energy quota and its cost
 banner("3-5. SINGLE PASS: pools, quota cost and the alpha sweep")
@@ -222,7 +189,7 @@ for start in range(0, len(users), CHUNK):
         base = (base - base.min()) / (base.max() - base.min() + 1e-9)
         bonus = PROF[ui][CLUSTER[pool]]
         for a in ALPHAS:
-            rec = pool[np.argsort(-(base + a * bonus))[:K]]
+            rec = recsys.top_k_of(pool, base + a * bonus, K)
             acc = ACC[a]
             _score_one(rec, VAL_IX[ui], acc, "v")
             _score_one(rec, TEST_IX[ui], acc, "t")
@@ -264,7 +231,7 @@ for b, n in cat.items():
 
 # ---------------------------------------------- 4-5. alpha sweep, val then test
 banner("4-5. ALPHA SWEEP: chosen on validation, reported on test")
-n_art, n_trk = music.artist.nunique(), len(tracks)
+n_art, n_trk = B.n_artists_total, len(tracks)
 rows = []
 for a in ALPHAS:
     acc = ACC[a]
@@ -288,7 +255,7 @@ print(f"  -> test MAP@20 {SW.loc[SW.alpha == best, 'test_MAP'].iloc[0]:.4f} | "
       f"ILD {SW.loc[SW.alpha == best, 'ILD'].iloc[0]:.3f}")
 print(f"  alpha = 0 is plain ALS: test MAP@20 {SW.iloc[0].test_MAP:.4f} | "
       f"artists@20 {SW.iloc[0].artists20:.2f} | ILD {SW.iloc[0].ILD:.3f}")
-SW.to_csv(os.path.join(REP, "alpha_sweep.csv"), index=False)
+SW.to_csv(os.path.join(REP, "alpha_sweep" + TAG + ".csv"), index=False)
 OUT["alpha_selected_on_validation"] = float(best)
 
 # ------------------------------------------------------------------- figure
@@ -310,7 +277,7 @@ ax.legend(h1 + h2, l1 + l2, fontsize=8, loc="lower center")
 ax.set_title("Accuracy versus diversity across alpha")
 ax.grid(alpha=.3)
 plt.tight_layout()
-plt.savefig(os.path.join(REP, "alpha_map_vs_diversity.png"), dpi=150)
+plt.savefig(os.path.join(REP, "alpha_map_vs_diversity" + TAG + ".png"), dpi=150)
 plt.close()
 
 fig, ax = plt.subplots(1, 2, figsize=(11, 3.6))
@@ -324,10 +291,10 @@ ax[1].set(xlabel="tracks added by quota", ylabel="their preference percentile",
           title="(b) Cost of the energy quota")
 ax[1].legend(fontsize=8); ax[1].grid(alpha=.3)
 plt.tight_layout()
-plt.savefig(os.path.join(REP, "quota_and_ild.png"), dpi=150)
+plt.savefig(os.path.join(REP, "quota_and_ild" + TAG + ".png"), dpi=150)
 plt.close()
 
-with open(os.path.join(REP, "summary.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(REP, "summary" + TAG + ".json"), "w", encoding="utf-8") as f:
     json.dump(OUT, f, indent=1, ensure_ascii=False)
 
 banner("DONE")

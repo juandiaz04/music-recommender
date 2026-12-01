@@ -2,7 +2,12 @@
 #
 #   conda env create -f environment-gpu.yml
 #   conda activate music-recsys-gpu
-#   python -c "import implicit.gpu; print('CUDA:', implicit.gpu.HAS_CUDA)"
+#   python -c "import implicit.gpu as g; print('CUDA:', g.HAS_CUDA() if callable(g.HAS_CUDA) else g.HAS_CUDA)"
+#
+# NOTE on checking for CUDA: in implicit 0.7.x `implicit.gpu.HAS_CUDA` is a FUNCTION,
+# not a bool. `print(implicit.gpu.HAS_CUDA)` prints a function object, which is truthy,
+# so the obvious one-liner reports a GPU on machines that have none. Call it, or use
+# `python run_factor_curve.py --gpu yes`, which aborts instead of falling back silently.
 #   python run_pipeline.py
 #
 # LINUX ONLY. conda-forge builds `implicit` with GPU support for linux-64 and
@@ -29,6 +34,7 @@ dependencies:
   - pandas>=2.2
   - scipy>=1.13
   - matplotlib-base>=3.8
+  - threadpoolctl>=3.1
 
   - implicit=0.7.3
   - implicit-proc=*=gpu

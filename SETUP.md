@@ -42,7 +42,63 @@ python run_pipeline.py
 Check the GPU actually came through:
 
 ```bash
-python -c "import implicit.gpu; print('CUDA:', implicit.gpu.HAS_CUDA)"
+python -c "import implicit.gpu as g; print('CUDA:', g.HAS_CUDA() if callable(g.HAS_CUDA) else g.HAS_CUDA)"
+```
+
+**Do not write `print(implicit.gpu.HAS_CUDA)` without the parentheses.** In implicit
+0.7.x `HAS_CUDA` is a *function*, so that prints a function object — which is truthy, and
+therefore reports a GPU on machines that have none. An earlier version of this file had
+exactly that mistake.
+
+The more reliable check is to make the run itself refuse to proceed:
+
+```bash
+python run_factor_curve.py --gpu yes --factors 48
+```
+
+`--gpu yes` aborts if CUDA is unavailable. `--gpu auto` (the default) uses it when
+present. This matters because the 464,573-user run was launched inside the
+`music-recsys-gpu` environment and still took the CPU path: `als_fit` never passed
+`use_gpu`, so implicit used its class-level default, and the only sign was a warning
+about OpenBLAS thread counts. Both halves of that are now fixed — the flag is explicit,
+and the backend prints what it resolved to before any work starts.
+
+## BLAS threads
+
+implicit's CPU solver parallelises over users with its own OpenMP pool, and each worker
+then calls BLAS on one small `f × f` system. If BLAS also spawns a pool, the two
+multiply — 20 implicit workers × 20 OpenBLAS threads oversubscribes the machine — and
+implicit warns about it. The pipeline now holds BLAS to one thread **around the fit
+only**, via `threadpoolctl`, because the rest of the work wants the opposite: scoring is
+one large `U_chunk @ V.T` and the numpy ALS backend batches thousands of systems into
+single `solve` calls, both of which are large enough to benefit from threaded BLAS.
+
+If `threadpoolctl` is missing the pipeline warns and continues unthrottled. The
+environment files now include it. The blunt alternative, if you cannot install it, is to
+set the variable **before** starting Python — BLAS reads it when numpy first loads, so
+setting it afterwards does nothing:
+
+```bash
+OPENBLAS_NUM_THREADS=1 python run_pipeline.py
+```
+
+## Capacity curve
+
+`run_factor_curve.py` sweeps `n_factors` from 2 upwards and reports MAP@20, NDCG@20 and
+the diversity metrics at each value, so you can see where accuracy saturates instead of
+assuming it:
+
+```bash
+python run_factor_curve.py --history "data/kaggle/User Listening History.csv"
+```
+
+The default grid is `2,4,8,16,24,32,48,64,96,128,192,256,384,600`. Plain ALS (`alpha = 0`)
+uses a fully vectorised path; to measure the hybrid trade-off as a function of capacity,
+which is the point of the exercise, add the alphas explicitly and restrict the grid,
+because that path loops per user:
+
+```bash
+python run_factor_curve.py --alphas 0,1.0 --factors 48,128,600 --tag hybrid
 ```
 
 ### Linux with CUDA 13 (GPU)

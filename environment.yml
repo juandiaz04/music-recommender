@@ -26,6 +26,13 @@ dependencies:
   - scipy>=1.13
   - matplotlib-base>=3.8
 
+  # Lets the pipeline hold BLAS to one thread around the implicit CPU solve.
+  # implicit parallelises over users with its own OpenMP pool and then calls BLAS
+  # on a small f x f system per worker; if BLAS also spawns a pool the two
+  # oversubscribe the machine. Without this package the limit cannot be applied
+  # at runtime and the pipeline warns.
+  - threadpoolctl>=3.1
+
   # ALS. This is the library the original work used, so results stay comparable.
   - implicit=0.7.3
   - implicit-proc=*=cpu
