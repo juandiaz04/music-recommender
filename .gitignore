@@ -7,7 +7,7 @@
 #
 # Se distribuye por separado (FTP). Su origen original es el dataset de Kaggle
 # "undefinenull/million-song-dataset-spotify-lastfm", documentado en README.md.
-data/Million Song Dataset kaggle/User Listening History.csv
+**/User Listening History.csv
 
 # El resto de CSV de data/ si se versionan: el mayor es Music Info.csv con
 # 15 MB, muy por debajo del limite. Para excluirlos todos, descomentar:

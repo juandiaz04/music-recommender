@@ -1,0 +1,122 @@
+/mnt/Pandora/juand/miniconda3/envs/music-recsys-gpu/lib/python3.14/site-packages/implicit/cpu/als.py:96: RuntimeWarning: OpenBLAS is configured to use 20 threads. It is highly recommended to disable its internal threadpool by setting the environment variable 'OPENBLAS_NUM_THREADS=1' or by calling 'threadpoolctl.threadpool_limits(1, "blas")'. Having OpenBLAS use a threadpool can lead to severe performance issues here.
+  check_blas_config()
+
+========================================================================
+1-2. PHYSIOLOGY: resting-HR distribution and HRR zones
+========================================================================
+resting-HR model fitted on 157 users
+  resting HR : p10 54 | median 67 | p90 90 bpm
+  ratio r    : p10 0.280 | median 0.366 | p90 0.487
+  (the %HRmax bias changes sign around r = 0.40-0.43, so this range
+   straddles it -- a constant 60 bpm would put the whole cohort on one side)
+
+%HRmax vs %HRR (sampled resting): 26.4 % of states differ
+%HRR sampled vs %HRR with fixed 60: 24.0 % differ (this is what the constant was hiding)
+
+generator demo: tau 234 s | mean 141.4 (target 145) | acf1 0.88 | |d60| 7.4
+
+========================================================================
+3-5. RECOMMENDER: data, split and ALS
+========================================================================
+history file: User Listening History.csv
+filter >= 6 distinct tracks: 464,573 of 962,037 users kept
+interactions 8,332,242 | users 464573 | tracks 30,201
+train 7,403,096 | validation 464573 users | test 464573 users
+ALS: U (464573, 48) (one row per user) | V (30201, 48) (one row per track)
+
+========================================================================
+3-5. SINGLE PASS: pools, quota cost and the alpha sweep
+========================================================================
+  10,240/464,573 users
+  20,480/464,573 users
+  30,720/464,573 users
+  40,960/464,573 users
+  51,200/464,573 users
+  61,440/464,573 users
+  71,680/464,573 users
+  81,920/464,573 users
+  92,160/464,573 users
+  102,400/464,573 users
+  112,640/464,573 users
+  122,880/464,573 users
+  133,120/464,573 users
+  143,360/464,573 users
+  153,600/464,573 users
+  163,840/464,573 users
+  174,080/464,573 users
+  184,320/464,573 users
+  194,560/464,573 users
+  204,800/464,573 users
+  215,040/464,573 users
+  225,280/464,573 users
+  235,520/464,573 users
+  245,760/464,573 users
+  256,000/464,573 users
+  266,240/464,573 users
+  276,480/464,573 users
+  286,720/464,573 users
+  296,960/464,573 users
+  307,200/464,573 users
+  317,440/464,573 users
+  327,680/464,573 users
+  337,920/464,573 users
+  348,160/464,573 users
+  358,400/464,573 users
+  368,640/464,573 users
+  378,880/464,573 users
+  389,120/464,573 users
+  399,360/464,573 users
+  409,600/464,573 users
+  419,840/464,573 users
+  430,080/464,573 users
+  440,320/464,573 users
+  450,560/464,573 users
+  460,800/464,573 users
+  464,573/464,573 users
+users needing top-up: 341660 of 464573
+tracks added by quota: median 3 (mean 3.9) on a pool of 303
+
+COST OF THE QUOTA (preference percentile, 0 = best for this user):
+  tracks entering on merit : 0.50 %
+  tracks entering on quota : 1.48 %  (p90 1.86 %)
+users with at least one unfillable band: 0
+
+catalogue tracks per energy band:
+  [0.0, 0.1)     623
+  [0.1, 0.2)     920
+  [0.2, 0.3)   1,281
+  [0.3, 0.4)   1,795
+  [0.4, 0.5)   2,316
+  [0.5, 0.6)   2,704
+  [0.6, 0.7)   3,180
+  [0.7, 0.8)   3,878
+  [0.8, 0.9)   5,026
+  [0.9, 1.0)   8,478
+
+========================================================================
+4-5. ALPHA SWEEP: chosen on validation, reported on test
+========================================================================
+ alpha  val_MAP  val_NDCG  test_MAP  test_NDCG  artists20    ILD  evenness  artist_cov  cat_cov
+  0.00   0.0810    0.1188    0.0808     0.1186    12.5899 2.9066    0.8999      0.2608   0.2628
+  0.05   0.0810    0.1189    0.0808     0.1187    12.5709 2.8876    0.8997      0.2610   0.2639
+  0.10   0.0809    0.1189    0.0807     0.1186    12.5592 2.8680    0.8997      0.2613   0.2648
+  0.20   0.0804    0.1183    0.0801     0.1179    12.5585 2.8287    0.9001      0.2633   0.2696
+  0.30   0.0794    0.1172    0.0792     0.1169    12.5805 2.7901    0.9009      0.2673   0.2754
+  0.50   0.0770    0.1141    0.0767     0.1137    12.6651 2.7168    0.9033      0.2785   0.2892
+  0.75   0.0735    0.1093    0.0732     0.1089    12.8051 2.6382    0.9072      0.2896   0.3048
+  1.00   0.0701    0.1042    0.0699     0.1038    12.9508 2.5743    0.9110      0.3006   0.3174
+  1.50   0.0648    0.0954    0.0645     0.0951    13.2042 2.4838    0.9172      0.3154   0.3342
+  2.00   0.0612    0.0891    0.0610     0.0890    13.3912 2.4271    0.9214      0.3240   0.3429
+
+alpha selected on VALIDATION: 0.05
+  -> test MAP@20 0.0808 | artists@20 12.57 | ILD 2.888
+  alpha = 0 is plain ALS: test MAP@20 0.0808 | artists@20 12.59 | ILD 2.907
+
+========================================================================
+DONE
+========================================================================
+reports written to /home/juand/music-recommender/reports
+   alpha_map_vs_diversity.png
+   alpha_sweep.csv
+   quota_and_ild.png
+   summary.json

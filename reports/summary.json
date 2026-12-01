@@ -1,7 +1,7 @@
 {
  "config": {
-  "history": "data/Million Song Dataset kaggle/User Listening History.csv",
-  "max_users": "20000",
+  "history": "/home/juand/music-recommender/data/kaggle/User Listening History.csv",
+  "max_users": "None",
   "min_tracks": "6",
   "seed": "147369",
   "backend": "auto",
@@ -33,19 +33,19 @@
   "users_raw": 962037,
   "min_tracks": 6,
   "users_available": 464573,
-  "users_used": 20000,
-  "random_sample": true
+  "users_used": 464573,
+  "random_sample": false
  },
  "quota": {
   "pool_size_median": 303.0,
   "quota_n_median": 3.0,
-  "quota_n_mean": 3.0973,
-  "users_needing_quota": 14236,
-  "n_users": 20000,
-  "merit_pct_median": 0.70562137159579,
-  "quota_pct_median": 1.944083993060452,
-  "quota_pct_p90": 2.319510987579781,
+  "quota_n_mean": 3.851433466860967,
+  "users_needing_quota": 341660,
+  "n_users": 464573,
+  "merit_pct_median": 0.4951970851275257,
+  "quota_pct_median": 1.4772614355271438,
+  "quota_pct_p90": 1.8619260723441577,
   "users_with_unfillable": 0
  },
- "alpha_selected_on_validation": 0.0
+ "alpha_selected_on_validation": 0.05
 }

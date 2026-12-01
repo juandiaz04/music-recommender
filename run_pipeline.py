@@ -37,10 +37,10 @@ ALPHAS = [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0]
 FEATS = ["danceability", "energy", "acousticness", "instrumentalness",
          "liveness", "valence", "speechiness"]
 
-MSD = os.path.join(DATA, "Million Song Dataset kaggle")
+MSD = os.path.join(DATA, "kaggle")
 ap = argparse.ArgumentParser(description=__doc__,
                              formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--history", default=os.path.join(DATA, "User Listening History_reduced.csv"),
+ap.add_argument("--history", default=os.path.join(DATA, "kaggle", "User Listening History.csv"),
                 help="interaction CSV. Use 'Million Song Dataset kaggle/User Listening "
                      "History.csv' for the full 9.7 M-row matrix (not in the repository, "
                      "see README).")
