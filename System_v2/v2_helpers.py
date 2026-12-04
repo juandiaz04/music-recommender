@@ -365,3 +365,41 @@ def hybrid_scores(als_scores, cand, profile_u, cluster_of, alpha: float):
     rng = s.max() - s.min()
     s = (s - s.min()) / (rng + 1e-9)
     return s + alpha * profile_u[cluster_of[cand]]
+
+# --- donde estan las trazas de FitRec ------------------------------------------
+# Los cuadernos 1, 2, 2b y 10 tenian cada uno su propia linea
+#     DIR_FC = os.path.join('..', '..', 'fc_mejoras', 'data')
+# una ruta relativa a una carpeta FUERA del repositorio, asi que solo resolvia en la
+# maquina donde se escribieron. En cualquier otra copia los cuatro morian en su primera
+# celda de lectura. Aqui hay una sola definicion y los cuatro la llaman.
+FITREC_FILES = ("fitrec_meta.csv", "fitrec_traces_10s.csv.gz", "pipeline_ajustes.csv")
+
+
+def fitrec_candidates():
+    """Los sitios donde se busca, en orden de preferencia."""
+    return [os.environ.get("FITREC_DIR"),
+            os.path.join("data", "fitrec"),
+            os.path.join("..", "..", "fc_mejoras", "data"),
+            os.path.join("..", "fc_mejoras", "data"),
+            os.path.join("..", "..", "..", "fc_mejoras", "data")]
+
+
+def fitrec_dir(required=FITREC_FILES, verbose=True):
+    """La primera carpeta candidata que contenga TODOS los ficheros pedidos.
+
+    Falla con un mensaje que dice que copiar, donde ponerlo y donde se ha buscado, en
+    lugar de un FileNotFoundError a mitad de un stack de pandas.
+    """
+    cand = fitrec_candidates()
+    for d in cand:
+        if d and all(os.path.exists(os.path.join(d, f)) for f in required):
+            if verbose:
+                print(f"trazas de FitRec en: {d}")
+            return d
+    aviso = ["No se encuentran los datos de FitRec. Hacen falta estos ficheros:"]
+    aviso += [f"    {f}" for f in required]
+    aviso += ["Unos 15 MB en total; los produce",
+              "fc_mejoras/validacion_modulo_fisiologico.ipynb.",
+              "Ponlos en System_v2/data/fitrec/, o exporta FITREC_DIR a su carpeta.",
+              "Buscado en: " + ", ".join(repr(d) for d in cand if d)]
+    raise FileNotFoundError(os.linesep.join(aviso))
