@@ -49,6 +49,55 @@ nor the raw `User Listening History.csv` it derives from is tracked. So are `mat
 removes the dependency on `matrices/` by regenerating a seeded split when absent; the
 interaction file and the fitted models still have to be supplied.
 
+## Running this on another machine
+
+Three things do not travel with the repository, and all three have to be put in place by
+hand. The notebooks will otherwise either fall back to a reduced dataset without saying
+much about it, or fail outright.
+
+**1. Interpreter.** `implicit` has no Windows wheel for Python 3.15. Notebooks 1, 2 and 2b
+need `scikit-fuzzy`; 4 to 9 need `implicit`; **notebook 10 needs both**:
+
+```
+pip install implicit==0.7.3 scikit-fuzzy networkx nbformat nbconvert ipykernel             pandas numpy scipy scikit-learn matplotlib tqdm
+```
+
+**2. Data inside `System_v2/data/`** (git-ignored; `setup_data.py` links what it finds in
+`../System/data` and `../System_EDO/data`):
+
+| file | size | needed by |
+|---|---|---|
+| `Million Song Dataset kaggle/Music Info.csv` | 15 MB | 3 to 10 |
+| `track_clusters.csv` | 2 MB | 8, 9, 10 |
+| `User Listening History_modified.csv` | 501 MB | 4 to 10 |
+| `spotify_songs.csv`, `exercise_*.csv` | 8 MB | 1, 2, 2b |
+
+`User Listening History_modified.csv` is derived by notebook 1 from the raw
+`User Listening History.csv` (602 MB), which is not in the repository either. Copy one or
+the other. **Without it the notebooks fall back to `User Listening History_reduced.csv`
+(299 KB), and the model that comes out is not the model of the paper** — the notebooks say
+so when it happens, but it is easy to miss.
+
+**3. Paths that reach outside the repository.** Notebook 10 reads the FitRec traces from
+`../../fc_mejoras/data/`, a sibling of the repository rather than a folder inside it:
+
+| file | size |
+|---|---|
+| `fitrec_traces_10s.csv.gz` | 13 MB |
+| `fitrec_meta.csv` | 1 MB |
+| `pipeline_ajustes.csv` | 1 MB |
+
+So the layout has to be reproduced, `<root>/TFM-Music-Recommendation-System/` next to
+`<root>/fc_mejoras/data/`, or `DIR_FC` in notebook 10 cell 2 repointed.
+
+**Notebook 10 also fits ALS at 600 factors**, about 14 minutes on one thread over the full
+464,573-user matrix. It caches `U` (1.1 GB) and `V` (72 MB) as `.npy` under `outputs/` and
+opens `U` with mmap, so a second run is immediate. The cache key is the operating point and
+the matrix shape, not the chosen subjects, so changing the selection does not force a refit.
+
+Execution order: `1 -> 2 -> 2b -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10`. `build_nb10.py`
+regenerates notebook 10 from source if its cells need changing.
+
 ## What changed, and why
 
 ### Physiology — notebooks 1, 2, 2b, 9
