@@ -1,0 +1,37 @@
+# System_v2/data and System_EDO/data hold hard links to files that are already tracked
+# under System/data, plus generated outputs. Committing them would duplicate ~23 MB of
+# the catalogue for no benefit. `System_v2/setup_data.py` recreates the links, and
+# notebook 1 regenerates the physiological CSVs.
+System_v2/data/
+System_EDO/data/
+
+# Persisted splits and fitted models. These are LARGE and they are exactly what is
+# missing from the published repository, so decide deliberately whether to ship them:
+# without them no published number can be reproduced, because `leave_k_out_split`
+# ignores its `random_state` (see System_v2/v2_helpers.py).
+**/matrices/
+**/models/
+
+# Hyperparameter search logs, appended to by `study_params`
+**/als_hyperparameter_tuning_results*.csv
+**/als_tuning_joint_v2.csv
+**/als_capacity_curve_v2.csv
+
+# Build and run artefacts
+System_v2/.bak_preejecucion/
+System_EDO/.bak_preejecucion/
+System_EDO/.ejecucion.log
+System_EDO/.ejecutar.sh
+System_EDO/.diagnostico.py
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Cuaderno 10: factores ALS cacheados y material suplementario exportado.
+# El CSV y el JSON son pequenos y SI deberian acompanar al articulo, pero se regeneran
+# ejecutando el cuaderno, asi que no se versionan aqui.
+System_v2/outputs/
