@@ -98,7 +98,27 @@ HR_REST_SUELO = 35.0          # cota fisiologica; por debajo es fallo de sensor
 K_SESSIONS = 12               # panel 'demo': real traces, selected on HR alone
 K_COMPARE = 6                 # panel 'comparativa': real vs ODE-simulated, needs tau
 
-DIR_FC = os.path.join('..', '..', 'fc_mejoras', 'data')
+# Las trazas de FitRec vivian en una carpeta HERMANA del repositorio, asi que la ruta
+# relativa solo funcionaba en la maquina donde se escribio. Se busca en varios sitios y
+# se falla con un mensaje que dice exactamente que copiar y donde.
+FITREC_FILES = ('fitrec_meta.csv', 'fitrec_traces_10s.csv.gz', 'pipeline_ajustes.csv')
+FITREC_CAND = [os.environ.get('FITREC_DIR'),
+               os.path.join('data', 'fitrec'),
+               os.path.join('..', '..', 'fc_mejoras', 'data'),
+               os.path.join('..', 'fc_mejoras', 'data'),
+               os.path.join('..', '..', '..', 'fc_mejoras', 'data')]
+DIR_FC = next((d for d in FITREC_CAND
+               if d and all(os.path.exists(os.path.join(d, f)) for f in FITREC_FILES)), None)
+if DIR_FC is None:
+    aviso = ["No se encuentran las trazas de FitRec. Hacen falta los tres ficheros:"]
+    aviso += [f"    {f}" for f in FITREC_FILES]
+    aviso += ["Unos 15 MB en total; los produce",
+              "fc_mejoras/validacion_modulo_fisiologico.ipynb.",
+              "Ponlos en System_v2/data/fitrec/, o exporta FITREC_DIR a su carpeta.",
+              "Buscado en: " + ", ".join(repr(d) for d in FITREC_CAND if d)]
+    raise FileNotFoundError(os.linesep.join(aviso))
+print(f"trazas de FitRec en: {DIR_FC}")
+
 DIR_DATA = 'data'
 DIR_OUT = 'outputs'
 os.makedirs(DIR_OUT, exist_ok=True)
