@@ -371,17 +371,15 @@ def hybrid_scores(als_scores, cand, profile_u, cluster_of, alpha: float):
 #     DIR_FC = os.path.join('..', '..', 'fc_mejoras', 'data')
 # una ruta relativa a una carpeta FUERA del repositorio, asi que solo resolvia en la
 # maquina donde se escribieron. En cualquier otra copia los cuatro morian en su primera
-# celda de lectura. Aqui hay una sola definicion y los cuatro la llaman.
+# celda de lectura. Aqui hay una sola definicion y los cuatro la llaman, y solo se
+# busca dentro de System_v2 (o donde diga FITREC_DIR).
 FITREC_FILES = ("fitrec_meta.csv", "fitrec_traces_10s.csv.gz", "pipeline_ajustes.csv")
 
 
 def fitrec_candidates():
     """Los sitios donde se busca, en orden de preferencia."""
     return [os.environ.get("FITREC_DIR"),
-            os.path.join("data", "fitrec"),
-            os.path.join("..", "..", "fc_mejoras", "data"),
-            os.path.join("..", "fc_mejoras", "data"),
-            os.path.join("..", "..", "..", "fc_mejoras", "data")]
+            os.path.join("data", "fitrec")]
 
 
 def fitrec_dir(required=FITREC_FILES, verbose=True):

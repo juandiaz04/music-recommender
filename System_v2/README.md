@@ -23,7 +23,7 @@ System_v2/
 ├── 10. Real trace recommendations.ipynb    new, NOT executed (needs the ALS fit)
 ├── v2_helpers.py                           shared helpers, imported as `v2`
 ├── v2_controller.py                        the %HRR controller as a module
-├── setup_data.py                           populates data/ and reports what is missing
+├── setup_data.py                           reports what is missing from data/
 ├── stratified_retrieval.py                 carried over from System_EDO
 └── outputs/                                written by notebook 10 (git-ignored)
 ```
@@ -34,8 +34,8 @@ System_v2/
 py -3 setup_data.py
 ```
 
-It hard-links what exists from `../System/data` and `../System_EDO/data`, and names what
-is missing. Execution order is `1 → 2 → 2b → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10`.
+It checks `data/` and names what is missing; nothing is read from outside `System_v2/`.
+Copy missing files into `data/` by hand. Execution order is `1 → 2 → 2b → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10`.
 
 **Two interpreters are needed.** `implicit` has no Windows wheel for Python 3.15, and the
 environment these notebooks were run in has `scikit-fuzzy` on 3.15 and `implicit` on 3.12.
@@ -62,24 +62,22 @@ need `scikit-fuzzy`; 4 to 9 need `implicit`; **notebook 10 needs both**:
 pip install implicit==0.7.3 scikit-fuzzy networkx nbformat nbconvert ipykernel             pandas numpy scipy scikit-learn matplotlib tqdm
 ```
 
-**2. Data inside `System_v2/data/`** (git-ignored; `setup_data.py` links what it finds in
-`../System/data` and `../System_EDO/data`):
+**2. Data inside `System_v2/data/`** (git-ignored; `setup_data.py` reports what is
+missing):
 
 | file | size | needed by |
 |---|---|---|
-| `Million Song Dataset kaggle/Music Info.csv` | 15 MB | 3 to 10 |
+| `Music Info.csv` | 15 MB | 3 to 10 |
 | `track_clusters.csv` | 2 MB | 8, 9, 10 |
 | `User Listening History_modified.csv` | 501 MB | 4 to 10 |
 | `spotify_songs.csv`, `exercise_*.csv` | 8 MB | 1, 2, 2b |
 
 `User Listening History_modified.csv` is derived by notebook 1 from the raw
-`User Listening History.csv` (602 MB), which is not in the repository either. Copy one or
-the other. **Without it the notebooks fall back to `User Listening History_reduced.csv`
-(299 KB), and the model that comes out is not the model of the paper** — the notebooks say
-so when it happens, but it is easy to miss.
+`data/User Listening History.csv` (602 MB), which is not in the repository either. Copy one or
+the other. **There is no fallback to a reduced sample**: without the full file the notebooks stop with an error.
 
-**3. Paths that reach outside the repository.** Notebook 10 reads the FitRec traces from
-`../../fc_mejoras/data/`, a sibling of the repository rather than a folder inside it:
+**3. FitRec traces.** Notebooks 1, 2, 2b and 10 read them from `System_v2/data/fitrec/`
+(or from the folder named by the `FITREC_DIR` environment variable):
 
 | file | size |
 |---|---|
@@ -87,8 +85,7 @@ so when it happens, but it is easy to miss.
 | `fitrec_meta.csv` | 1 MB |
 | `pipeline_ajustes.csv` | 1 MB |
 
-So the layout has to be reproduced, `<root>/TFM-Music-Recommendation-System/` next to
-`<root>/fc_mejoras/data/`, or `DIR_FC` in notebook 10 cell 2 repointed.
+They are produced by `fc_mejoras/validacion_modulo_fisiologico.ipynb`; copy them in.
 
 **Notebook 10 also fits ALS at 600 factors**, about 14 minutes on one thread over the full
 464,573-user matrix. It caches `U` (1.1 GB) and `V` (72 MB) as `.npy` under `outputs/` and
@@ -330,9 +327,8 @@ be stated as conditional on `alpha=40`.
   moves with it.
 - Supply `User Listening History_modified.csv`, `matrices/` and `models/`, or state in
   the paper that they are available on request. The raw `User Listening History.csv`
-  (602 MB) does exist locally under `../../repo_v2/data/Million Song Dataset kaggle/`,
-  and notebooks 1 and 10 derive the filtered file from it when it is reachable; neither
-  file is tracked here.
+  (602 MB) is not tracked here; notebook 10 derives the filtered file from it when it is
+  placed at `data/User Listening History.csv`.
 - `repo_v2/reports/full_464573` was produced with the library's BM25 defaults, before
   `repo_v2/src/recsys.py` was corrected, and is therefore not comparable to the published
   figures. Its README now says so, but the report itself has not been regenerated.

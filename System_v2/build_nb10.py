@@ -5,7 +5,7 @@ import io
 import json
 import os
 
-DST = os.path.join("TFM-Music-Recommendation-System", "System_v2",
+DST = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                    "10. Real trace recommendations.ipynb")
 
 
@@ -325,13 +325,10 @@ The exported JSON records the pairing and the history size per subject.
 """))
 
 A(code("""\
-# El historial filtrado lo escribe el cuaderno 1. Si no esta, se deriva del bruto; si
-# tampoco esta el bruto (602 MB, fuera del repositorio), se cae al reducido, y entonces
-# el recomendador se ajusta sobre una fraccion del catalogo y NO es el del articulo.
+# El historial filtrado lo escribe el cuaderno 1. Si no esta, se deriva del bruto. Si
+# tampoco esta el bruto, se para: no se usa ninguna version reducida.
 CAND_MOD = os.path.join(DIR_DATA, 'User Listening History_modified.csv')
-CAND_RAW = [os.path.join(DIR_DATA, 'Million Song Dataset kaggle', 'User Listening History.csv'),
-            os.path.join('..', '..', 'repo_v2', 'data', 'Million Song Dataset kaggle',
-                         'User Listening History.csv')]
+CAND_RAW = [os.path.join(DIR_DATA, 'User Listening History.csv')]
 if os.path.exists(CAND_MOD):
     hist = pd.read_csv(CAND_MOD)
     print(f"historial filtrado: {CAND_MOD}")
@@ -343,11 +340,9 @@ elif any(os.path.exists(c) for c in CAND_RAW):
     hist.to_csv(CAND_MOD, index=False)
     print(f"derivado del bruto {raw} y escrito en {CAND_MOD}")
 else:
-    hist = pd.read_csv(os.path.join(DIR_DATA, 'User Listening History_reduced.csv'))
-    print("AVISO: solo esta el historial REDUCIDO. El modelo que sale de aqui NO es el "
-          "del articulo; sirve para comprobar la mecanica, no las cifras.")
+    raise FileNotFoundError(f"No esta el historial completo ({CAND_MOD} ni {CAND_RAW[0]}).")
 
-music = pd.read_csv(os.path.join(DIR_DATA, 'Million Song Dataset kaggle', 'Music Info.csv')
+music = pd.read_csv(os.path.join(DIR_DATA, 'Music Info.csv')
                     ).drop_duplicates('track_id')
 clus = pd.read_csv(os.path.join(DIR_DATA, 'track_clusters.csv'))
 clus.columns = ['track_id', 'cluster']
